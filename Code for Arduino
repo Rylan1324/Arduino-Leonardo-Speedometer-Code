@@ -1,0 +1,73 @@
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+#define OLED_RESET    -1
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
+
+const int hallPin = 2;          // Hall effect sensor signal pin
+volatile unsigned int pulseCount = 0; // Count of pulses
+unsigned long lastCalcTime = 0; // Last time speed was calculated
+float speedKmh = 0;
+
+// Wheel and sensor parameters
+const float wheelDiameterM = 0.698; // 698 mm in meters
+const int magnetsPerRevolution = 8;
+
+void setup() {
+  pinMode(hallPin, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(hallPin), countPulse, FALLING);
+  
+  Serial.begin(9600);
+
+  if(!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
+    Serial.println(F("SSD1306 allocation failed"));
+    for(;;);
+  }
+  display.clearDisplay();
+  display.setTextSize(2);
+  display.setTextColor(SSD1306_WHITE);
+  display.setCursor(0,0);
+  display.println("Speed:");
+  display.display();
+}
+
+void loop() {
+  unsigned long currentTime = millis();
+  
+  if(currentTime - lastCalcTime >= 1000) { // update every second
+    noInterrupts();
+    unsigned int pulses = pulseCount;
+    pulseCount = 0;
+    interrupts();
+
+    // Calculate speed in km/h
+    float revolutions = (float)pulses / magnetsPerRevolution;
+    float distanceM = revolutions * (PI * wheelDiameterM); // distance in meters
+    speedKmh = (distanceM / 1000.0) * 3600.0; // km/h
+
+    // Print to serial
+    Serial.print("Speed: ");
+    Serial.print(speedKmh);
+    Serial.println(" km/h");
+
+    // Display on OLED
+    display.clearDisplay();
+    display.setTextSize(2);
+    display.setCursor(0,0);
+    display.println("Speed:");
+    display.setTextSize(3);
+    display.setCursor(0,30);
+    display.print(speedKmh,1); // 1 decimal place
+    display.println(" km/h");
+    display.display();
+
+    lastCalcTime = currentTime;
+  }
+}
+
+void countPulse() {
+  pulseCount++; // each falling edge = one magnet detected
+}
